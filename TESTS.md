@@ -27,6 +27,11 @@ The stack runs a real Gitea on the network `inner` and the client on the network
 - **F13** accept_client_alive_interval_off, config_client_alive_interval_default, config_client_alive_interval_override — `0` passes; the `sshd_config` the started container writes carries `ClientAliveInterval 60` without the variable and `ClientAliveInterval 300` with `SSH_CLIENT_ALIVE_INTERVAL=300`.
 - **F2** shell_command_refused — started as `init -c id`, the way sshd starts a session, the start program refuses and runs nothing.
 
+## Compose contract (`tests/compose-contract.sh`)
+
+- **F14** docker-compose_ports_bind_address, selftest_fixed_address_detected — every port published in `docker-compose.yml` starts with `${BIND_ADDRESS:+${BIND_ADDRESS:-}:}`, and an entry without it or with a fixed default address is detected.
+- **F14** docker-compose_rendered_every_address, docker-compose_renders_without_warning, docker-compose_rendered_bind_address — `docker compose config` renders without a warning, and it renders every port of `docker-compose.yml` without a host address when `BIND_ADDRESS` is unset or empty, which Docker publishes on every IPv4 and IPv6 address, and with exactly the address that `BIND_ADDRESS` names when it is set.
+
 ## Docs contract (`tests/docs-contract.sh`)
 
 - **F4, F12, F13** readme_documents_SSH_PERMIT_OPEN, readme_documents_SSH_ADDRESS_FAMILY, readme_documents_SSH_CLIENT_ALIVE_INTERVAL, dockerfile_env_SSH_PERMIT_OPEN, dockerfile_env_SSH_ADDRESS_FAMILY, dockerfile_env_SSH_CLIENT_ALIVE_INTERVAL — every variable the start program reads stands in the README table and in the `ENV` of the Dockerfile with the default the start program falls back to.

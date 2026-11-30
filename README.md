@@ -48,6 +48,10 @@ Match all
 
 The snippets are read by the user `somebody`, so a file `0644` owned by root is enough.
 
+## Ports
+
+sshd listens on port `2222` inside the container. The compose file of this repository publishes it on every address of the host, IPv4 and IPv6, as long as `BIND_ADDRESS` is unset or empty. `BIND_ADDRESS` limits it to one address of the host: `127.0.0.1` serves the local machine alone, an IPv6 address stands in brackets, such as `[::1]`. `0.0.0.0` publishes on every IPv4 address and on no IPv6 address. A port that Docker Swarm publishes, as in the example below, has no bind address: Swarm publishes it on every address of the node, and the firewall of the node decides who reaches it.
+
 ## Volumes to persist
 
 - `/var/lib/ssh-jump` — the host key the image creates when no secret provides one. **Persist this volume**: without it every new container shows a new host key and every client refuses it as a changed host. Several replicas on several hosts share one key through the secret or through a shared volume.
@@ -89,12 +93,13 @@ volumes:
 npm test
 ```
 
-runs four suites and fails on any single error:
+runs five suites and fails on any single error:
 
 1. **Docs contract** (`tests/docs-contract.sh`) — every feature of [FEATURES.md](FEATURES.md) has a test in [TESTS.md](TESTS.md), and every variable the start program reads stands in the table under «Configuration» and in the `ENV` of the Dockerfile with the same default.
-2. **Image contract** (`tests/image-contract.sh`) — the image must be headless: no `/bin/sh`, no bash, no busybox, no perl, no `ssh`, no `scp`, no sftp server.
-3. **Config validation** (`tests/config-validation.sh`) — every malformed `SSH_PERMIT_OPEN`, `SSH_ADDRESS_FAMILY` and `SSH_CLIENT_ALIVE_INTERVAL` is refused, every valid one accepted, the `sshd_config` the container writes carries the default and an override of `SSH_ADDRESS_FAMILY` and `SSH_CLIENT_ALIVE_INTERVAL`, and the start program refuses to run a command.
-4. **Functional e2e** (`tests/run.sh`, via `tests/docker-compose.yml`) — a real Gitea sits on a network the client cannot reach. The suite runs `git ls-remote`, `git clone` and `git push` through the jump host, and checks that the client does not reach Gitea without it. It checks that a command, a terminal, a remote forwarding, a password, an unknown key and other users are refused, that repeated failed logins block the client's address, that `SSH_PERMIT_OPEN` and a snippet limit the destinations, that the host key stays the same across a restart and comes from the secret, the image's health check, the user `somebody` with uid 100, and that no container has a host bind mount. The client is a small Alpine image with git and the ssh client, built from `tests/client/Dockerfile`.
+2. **Compose contract** (`tests/compose-contract.sh`) — every port published in `docker-compose.yml` lies on every address of the host unless `BIND_ADDRESS` names one.
+3. **Image contract** (`tests/image-contract.sh`) — the image must be headless: no `/bin/sh`, no bash, no busybox, no perl, no `ssh`, no `scp`, no sftp server.
+4. **Config validation** (`tests/config-validation.sh`) — every malformed `SSH_PERMIT_OPEN`, `SSH_ADDRESS_FAMILY` and `SSH_CLIENT_ALIVE_INTERVAL` is refused, every valid one accepted, the `sshd_config` the container writes carries the default and an override of `SSH_ADDRESS_FAMILY` and `SSH_CLIENT_ALIVE_INTERVAL`, and the start program refuses to run a command.
+5. **Functional e2e** (`tests/run.sh`, via `tests/docker-compose.yml`) — a real Gitea sits on a network the client cannot reach. The suite runs `git ls-remote`, `git clone` and `git push` through the jump host, and checks that the client does not reach Gitea without it. It checks that a command, a terminal, a remote forwarding, a password, an unknown key and other users are refused, that repeated failed logins block the client's address, that `SSH_PERMIT_OPEN` and a snippet limit the destinations, that the host key stays the same across a restart and comes from the secret, the image's health check, the user `somebody` with uid 100, and that no container has a host bind mount. The client is a small Alpine image with git and the ssh client, built from `tests/client/Dockerfile`.
 
 To start the image on its own, with your key:
 
@@ -107,5 +112,7 @@ AUTHORIZED_KEYS="$(cat ~/.ssh/id_ed25519.pub)" npm start
 The image is built in the same stages as `mwaeckerlin/redis`:
 
 1. **`init`** — compiles `init.cpp` statically with `g++ -static -Os -flto`. The resulting binary checks the environment, makes sure a host key exists, writes `/run/ssh-jump/sshd_config` and `execv`s sshd. As the shell of `somebody` it refuses every command.
-2. **`build`** — installs `openssh-server` and `openssh-keygen` on the Alpine base, sets the shell of `somebody` to the init, then uses `tar cph … + ldd` to collect only sshd, its session programs, `ssh-keygen` and their `.so` dependencies into `/root/`.
+2. **`build`** — installs `openssh-server` and `openssh-keygen` on the Alpine base, sets the shell of `somebody` to the init, then uses `tar cph … + ldd` to collect only sshd, its session programs, `ssh-keygen` and their `.so` dependencies into `/root/`.
 3. **runtime** — `FROM mwaeckerlin/scratch`, `COPY --from=build /root/ /`. `ENTRYPOINT ["/usr/bin/init"]`.
+
+The building blocks, the runs and the deployment are described in [ARCHITECTURE.md](ARCHITECTURE.md).
