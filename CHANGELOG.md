@@ -1,3 +1,12 @@
+- 2026-12-01 **1.0.6**
+    - Private-image cleanup records attempted tags before building, preserves unchanged pre-existing images and removes containers by run label and full ID. Lookup or removal failures make a successful check fail.
+    - Test runners preserve INT status `130` and TERM status `143` through cleanup. Cleanup keeps its lock and finishes despite repeated signals; contract cases exercise TERM during builds, checks and removal, including the E2E health run and stack cleanup.
+    - Configuration validation registers cleanup before building. Runner contracts cover failed and interrupted builds, cleanup after the script ends, the expected acceptance diagnostic and Docker probe statuses.
+    - Test cleanup also verifies ownership of idle volumes and networks. Resources without matching ownership are retained and make the test run fail.
+    - Publication diagrams show the run-specific architecture tags and explain that these staging tags remain in the registry. Runtime tags keep their existing names.
+    - Test runners use private image tags and ownership-checked stacks, preserve foreign resources and report cleanup failures. Helper-user checks reject root overrides; validation acceptance requires the expected closed-port outcome, and image-file checks use owned container IDs.
+    - The guide separates client configuration from administration and development, with host-key persistence and access restrictions explained together.
+
 - 2026-12-01 **1.0.5**
     - The image contract reads the absence of `sh`, `bash`, `busybox`, `perl`, `ssh`, `scp` and `sftp-server` from the file list of the image and fails on a list it cannot read, where any non-zero exit of the attempted program passed before
 

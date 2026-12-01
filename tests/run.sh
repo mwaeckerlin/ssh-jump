@@ -5,7 +5,6 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 COMPOSE="tests/docker-compose.yml"
-IMAGE="mwaeckerlin/ssh-jump"
 # the login of the jump host: the run user of the image family
 LOGIN="somebody"
 
@@ -14,10 +13,12 @@ LOGIN="somebody"
 export JUMP_AUTHORIZED_KEYS="pending"
 export JUMP_HOST_KEY="pending"
 
-cleanup() {
-    docker compose -f "$COMPOSE" down -v --remove-orphans > /dev/null 2>&1 || true
-}
-trap cleanup EXIT
+# the labels and the sweep of the containers of this run, and the INT and TERM traps
+source tests/private-image.sh
+source tests/stack.sh
+stack_use ssh-jump-e2e "$COMPOSE"
+stack_down || exit 1
+trap stack_exit EXIT
 
 PASS=0
 FAIL=0
@@ -39,7 +40,7 @@ _gitea_api() {
 }
 
 echo "==> Starting Gitea and the client..."
-docker compose -f "$COMPOSE" build client
+docker compose -f "$COMPOSE" build client jump
 docker compose -f "$COMPOSE" up -d --wait gitea client
 
 # keys of the client: one that the jump hosts accept, one they do not know,
@@ -232,7 +233,7 @@ if [[ "$STATE" == "healthy" ]]; then
 else
     _fail "image_healthcheck_healthy" "health state «${STATE}»"
 fi
-if timeout 30 docker run --rm --pull=never --network none "$IMAGE" --healthcheck > /dev/null 2>&1; then
+if timeout 30 docker run --rm --pull=never --network none "${CONTAINER_LABELS[@]}" "$E2E_IMAGE" --healthcheck > /dev/null 2>&1; then
     _fail "healthcheck_fails_without_server" "the check passed with no sshd running"
 else
     _pass "healthcheck_fails_without_server"

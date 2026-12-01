@@ -11,10 +11,19 @@
 # The keys are generated in `client` at runtime; tests/run.sh hands the public
 # key and the test host key over as environment variables, which compose
 # turns into secrets.
+#
+# tests/run.sh names the compose project (ssh-jump-e2e plus the hash of the path
+# of the checkout), the image of the client and the owner label: the machine
+# queue attributes the containers to the run that started them, and the runner
+# removes only a stack whose containers carry its owner
+x-labels: &labels
+  claude.machine-run: ${PACTA_LOCK_HOLDER_MACHINE:-}
+  ssh-jump.e2e-owner: ${E2E_OWNER:?run the stack through tests/run.sh}
 
 services:
 
   gitea:
+    labels: *labels
     image: gitea/gitea:latest-rootless
     environment:
       GITEA__security__INSTALL_LOCK: "true"
@@ -33,26 +42,34 @@ services:
       retries: 60
 
   client:
-    image: ssh-jump-test-client
+    labels: *labels
+    image: ${E2E_CLIENT_IMAGE:?run the stack through tests/run.sh}
     build: client
     networks: [outer]
 
+  # the image under test: this build gives it the tag of the checkout alone;
+  # every other jump host and the direct health check use that tag
   jump:
-    image: mwaeckerlin/ssh-jump
+    labels: *labels
+    image: ${E2E_IMAGE:?run the stack through tests/run.sh}
+    build:
+      context: ..
     secrets: [authorized_keys]
     volumes:
       - hostkeys:/var/lib/ssh-jump
     networks: [inner, outer]
 
   jump-restricted:
-    image: mwaeckerlin/ssh-jump
+    labels: *labels
+    image: ${E2E_IMAGE:?run the stack through tests/run.sh}
     environment:
       SSH_PERMIT_OPEN: "gitea:2222"
     secrets: [authorized_keys]
     networks: [inner, outer]
 
   jump-snippet:
-    image: mwaeckerlin/ssh-jump
+    labels: *labels
+    image: ${E2E_IMAGE:?run the stack through tests/run.sh}
     secrets: [authorized_keys]
     configs:
       - source: permit-gitea
@@ -60,7 +77,8 @@ services:
     networks: [inner, outer]
 
   jump-hostkey:
-    image: mwaeckerlin/ssh-jump
+    labels: *labels
+    image: ${E2E_IMAGE:?run the stack through tests/run.sh}
     secrets: [authorized_keys, ssh_host_ed25519_key]
     networks: [inner, outer]
 
@@ -69,7 +87,8 @@ services:
   # this one measures each refusal on its own, and the service jump measures
   # the penalty
   jump-refusals:
-    image: mwaeckerlin/ssh-jump
+    labels: *labels
+    image: ${E2E_IMAGE:?run the stack through tests/run.sh}
     secrets: [authorized_keys]
     configs:
       - source: no-penalties
@@ -93,7 +112,10 @@ configs:
 
 networks:
   inner:
+    labels: *labels
   outer:
+    labels: *labels
 
 volumes:
   hostkeys:
+    labels: *labels

@@ -20,14 +20,33 @@
 
 set -uo pipefail
 
+source "$(dirname "$0")/private-image.sh"
+# the cleanup is registered before the image is built, so a build that fails or
+# is interrupted after it created the private tag is cleaned up as well; the
+# containers of the effective-configuration checks are removed with it
+CONTAINERS=()
+_cleanup() {
+    local status=$? output
+    # a second signal does not end the cleanup half way
+    trap '' INT TERM
+    if [[ ${#CONTAINERS[@]} -gt 0 ]] && ! output=$(docker rm -fv "${CONTAINERS[@]}" 2>&1); then
+        echo "FAIL  the containers ${CONTAINERS[*]} could not be removed: ${output}" >&2
+        [[ ${status} -ne 0 ]] || status=1
+    fi
+    private_finish "${status}"
+}
+trap _cleanup EXIT
 IMAGE="${1:-mwaeckerlin/ssh-jump}"
+# the product name is read under the tag of this checkout
+private_image "${IMAGE}" || { echo "FAIL  the image ${IMAGE} cannot be built"; exit 1; }
+IMAGE="${TESTED}"
 
 PASS=0
 FAIL=0
 declare -a FAILED_NAMES
 
-_pass() { PASS=$((PASS + 1)); echo "  PASS  $1"; }
-_fail() { FAIL=$((FAIL + 1)); FAILED_NAMES+=("$1"); echo "  FAIL  $1: $2"; }
+_pass() { PASS=$((PASS + 1)); echo "  PASS  ${1//:check-${PRIVATE_OWNER}/}"; }
+_fail() { FAIL=$((FAIL + 1)); FAILED_NAMES+=("${1//:check-${PRIVATE_OWNER}/}"); echo "  FAIL  ${1//:check-${PRIVATE_OWNER}/}: $2"; }
 
 _image_exists() {
     if docker image inspect "${IMAGE}" > /dev/null 2>&1; then
@@ -41,7 +60,7 @@ _image_exists() {
 _reject() {
     local name="$1" value="$2" variable="${3:-SSH_PERMIT_OPEN}"
     local out rc
-    out=$(timeout 30 docker run --rm --pull=never --network none \
+    out=$(timeout 30 docker run --rm --pull=never --network none "${CONTAINER_LABELS[@]}" \
               -e "${variable}=${value}" "${IMAGE}" --healthcheck 2>&1)
     rc=$?
     if [[ ${rc} -ne 0 && "${out}" == *"invalid ${variable}"* ]]; then
@@ -53,17 +72,15 @@ _reject() {
 
 # The configuration sshd really reads: the container starts, init writes
 # /run/ssh-jump/sshd_config, and the file must carry the expected line.
-CONTAINERS=()
-_cleanup() { [[ ${#CONTAINERS[@]} -eq 0 ]] || docker rm -fv "${CONTAINERS[@]}" > /dev/null 2>&1; }
-trap _cleanup EXIT
 _effective() {
     local name="$1" line="$2"
     shift 2
-    local id conf=""
-    id=$(docker run -d --pull=never --network none "$@" "${IMAGE}" 2>&1) || {
-        _fail "config_${name}" "container did not start: ${id}"
+    local output id conf=""
+    if ! output=$(docker run -d --pull=never --network none "${CONTAINER_LABELS[@]}" "$@" "${IMAGE}" 2>&1) || ! container_id "${output}"; then
+        _fail "config_${name}" "container did not start: ${output}"
         return
-    }
+    fi
+    id="${CONTAINER_ID}"
     CONTAINERS+=("${id}")
     # init writes the file before it starts sshd; wait for it, at most 30s
     for _ in $(seq 1 60); do
@@ -83,11 +100,20 @@ _effective() {
 _accept() {
     local name="$1"
     shift
-    local out
-    out=$(timeout 30 docker run --rm --pull=never --network none \
+    local out rc
+    out=$(timeout 30 docker run --rm --pull=never --network none "${CONTAINER_LABELS[@]}" \
               "$@" "${IMAGE}" --healthcheck 2>&1)
-    if [[ "${out}" == *"invalid "* ]]; then
+    rc=$?
+    if [[ ${rc} -eq 125 || ${rc} -eq 126 || ${rc} -eq 127 ]]; then
+        _fail "accept_${name}" "docker run could not run the image (rc=${rc}): ${out}"
+    elif [[ ${rc} -ne 1 ]]; then
+        # init validates the knobs first and then probes the banner of sshd,
+        # which does not run: the probe fails with status 1 and says so
+        _fail "accept_${name}" "the run ended with status ${rc}, not with the status 1 of the failed probe: ${out}"
+    elif [[ "${out}" == *"invalid "* ]]; then
         _fail "accept_${name}" "valid value rejected: ${out}"
+    elif [[ "${out}" != *"health check: nothing listens on port 2222"* ]]; then
+        _fail "accept_${name}" "the failed probe prints «health check: nothing listens on port 2222», the run printed: ${out}"
     else
         _pass "accept_${name}"
     fi
@@ -99,7 +125,7 @@ _refuse_shell() {
     local name="$1"
     shift
     local out rc
-    out=$(timeout 30 docker run --rm --pull=never --network none "$@" 2>&1)
+    out=$(timeout 30 docker run --rm --pull=never --network none "${CONTAINER_LABELS[@]}" "$@" 2>&1)
     rc=$?
     if [[ ${rc} -ne 0 && "${out}" == *"forwards connections only"* ]]; then
         _pass "shell_${name}_refused"

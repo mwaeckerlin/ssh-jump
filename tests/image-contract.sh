@@ -12,23 +12,29 @@
 # Usage: tests/image-contract.sh IMAGE...
 
 set -uo pipefail
+source "$(dirname "$0")/private-image.sh"
+trap private_exit EXIT
 
 PASS=0
 FAIL=0
 declare -a FAILED_NAMES
 
-_pass() { PASS=$((PASS + 1)); echo "  PASS  $1"; }
-_fail() { FAIL=$((FAIL + 1)); FAILED_NAMES+=("$1"); echo "  FAIL  $1: $2"; }
+_pass() { PASS=$((PASS + 1)); echo "  PASS  ${1//:check-${PRIVATE_OWNER}/}"; }
+_fail() { FAIL=$((FAIL + 1)); FAILED_NAMES+=("${1//:check-${PRIVATE_OWNER}/}"); echo "  FAIL  ${1//:check-${PRIVATE_OWNER}/}: $2"; }
 
 CONTROL=/usr/bin/init
 
 # the file list of the image, one path per line without the leading slash
 _listing() {
-    local image="$1" container list
-    container=$(docker create --pull=never --network none "${image}") || return 1
+    local image="$1" output container list status
+    if ! output=$(docker create --pull=never --network none "${CONTAINER_LABELS[@]}" "${image}" 2>&1) || ! container_id "${output}"; then
+        container_error "file list of ${image}: docker create did not create a container: ${output}"
+        return 1
+    fi
+    container="${CONTAINER_ID}"
     list=$(docker export "${container}" | tar -t)
-    local status=$?
-    docker rm -f "${container}" > /dev/null 2>&1
+    status=$?
+    container_remove "${container}" "file list of ${image}" || return 1
     [[ ${status} -eq 0 ]] || return 1
     echo "${list}"
 }
@@ -57,17 +63,22 @@ _image_exists() {
 _no_program() {
     local image="$1" list="$2" path="$3" name="$4"
     shift 4
-    local presence
+    local presence status
     presence=$(_presence "${list}" "${path}")
     case "${presence}" in
     present) _fail "${image}_no_${name}" "${path} exists — image is not headless" ; return ;;
     probe-failed) _fail "${image}_no_${name}" "the file list of the image lacks ${CONTROL}, so ${path} was not checked" ; return ;;
     esac
-    if docker run --rm --pull=never --network none --entrypoint "${path}" "${image}" "$@" > /dev/null 2>&1; then
-        _fail "${image}_no_${name}" "${path} runs — image is not headless"
-    else
-        _pass "${image}_no_${name}"
-    fi
+    docker run --rm --pull=never --network none "${CONTAINER_LABELS[@]}" --entrypoint "${path}" "${image}" "$@" > /dev/null 2>&1
+    status=$?
+    # docker reports 127 when the program cannot be found; 126 can mean a file
+    # that exists but is not executable, and 125 a failure of docker itself, so
+    # only 127 shows absence beside the file list of the image
+    case "${status}" in
+    0) _fail "${image}_no_${name}" "${path} runs — image is not headless" ;;
+    127) _pass "${image}_no_${name}" ;;
+    *) _fail "${image}_no_${name}" "docker run ended with status ${status}, so the absence of ${path} was not shown" ;;
+    esac
 }
 
 echo "==> Image contract: headless images"
@@ -81,7 +92,13 @@ else
     _fail "selftest_presence_distinguishes_absent_from_failed_probe" "present, absent and failed probe are not told apart"
 fi
 
+# the product name is read under the tag of this checkout
+IMAGES=()
 for image in "$@"; do
+    private_image "${image}" || { echo "FAIL  the image ${image} cannot be built"; exit 1; }
+    IMAGES+=("${TESTED}")
+done
+for image in "${IMAGES[@]}"; do
     _image_exists "${image}" || continue
     if ! list=$(_listing "${image}"); then
         _fail "${image}_file_list" "the file list of the image cannot be read with docker create, export and tar"
@@ -95,6 +112,7 @@ for image in "$@"; do
     _no_program "${image}" "${list}" /usr/bin/scp              scp         -h
     _no_program "${image}" "${list}" /usr/lib/ssh/sftp-server  sftp_server -h
 done
+container_errors
 
 echo ""
 echo "==> Image contract results: ${PASS} passed, ${FAIL} failed"

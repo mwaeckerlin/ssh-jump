@@ -1,6 +1,6 @@
 {
   "name": "@mwaeckerlin/ssh-jump",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "scripts": {
     "build": "docker compose build",
     "build:doc": "plantuml -tsvg ARCHITECTURE.md",
@@ -9,11 +9,13 @@
     "start:dev": "docker compose up --build --force-recreate --remove-orphans",
     "stop": "docker compose down",
     "deploy": "docker compose push",
-    "test": "npm run test:docs && npm run test:compose && npm run test:image && npm run test:config && npm run test:e2e",
+    "test": "npm run test:docs && npm run test:compose && npm run test:image && npm run test:config && npm run test:ownership && npm run test:helpers && npm run test:e2e",
     "test:docs": "bash tests/docs-contract.sh",
     "test:compose": "bash tests/compose-contract.sh",
     "test:image": "npm run build && bash tests/image-contract.sh mwaeckerlin/ssh-jump",
     "test:config": "bash tests/config-validation.sh mwaeckerlin/ssh-jump",
-    "test:e2e": "bash tests/run.sh"
+    "test:e2e": "bash tests/run.sh",
+    "test:ownership": "bash tests/stack-ownership.sh",
+    "test:helpers": "bash tests/helper-user-contract.sh"
   }
 }

@@ -1,0 +1,5 @@
+# Override of docker-compose.yml for tests/private-image.sh: the build of the
+# production service gets a tag of this checkout, which the contract scripts read.
+services:
+  ssh-jump:
+    image: mwaeckerlin/ssh-jump:check-${CHECK_OWNER:?run the build through tests/private-image.sh}

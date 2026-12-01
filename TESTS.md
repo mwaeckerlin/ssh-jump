@@ -44,3 +44,35 @@ The stack runs a real Gitea on the network `inner` and the client on the network
 ## Workflow contract
 
 - **F11** `tests/workflow-contract.sh` of `mwaeckerlin/scratch` — the reusable workflow selects exactly the images a repository publishes; this repository calls it from `.github/workflows/docker.yml`.
+
+## Runner contracts
+
+These contracts check the test tools with synthetic Docker results; they do not replace the real image and E2E checks. Run them with `npm run test:ownership`.
+
+### Stack cleanup
+
+- `tests/stack-ownership.sh` checks the actual runner and cleanup helpers with a fake Docker command. Failed container, volume or network listings, foreign owners, missing owner labels and mixed ownership leave the stack untouched. The volume/network cases include stacks with no containers and a successful cleanup control for owned resources. A held lock prevents a second invocation from changing the stack.
+- `tests/stack-ownership.sh` checks that failed initial cleanup stops startup, successful cleanup preserves a successful result, failed final cleanup makes a successful run fail, and an existing failure keeps its exit status. Image lookup failure is distinct from a successful empty listing; cleanup removes only the test image tags it owns.
+- `a_signal_during_the_health_run_of_the_e2e_runner_sweeps_its_containers_and_removes_the_stack` checks TERM during the health check through the real E2E runner. `a_second_signal_during_the_cleanup_of_a_stack_runner_does_not_end_it_and_keeps_the_lock_and_the_status` checks that removal completes despite a second TERM, the stack lock stays held during cleanup and becomes free afterwards, and exit `143` is preserved.
+
+### Private image checks
+
+- `tests/private-image.sh` builds the product under a private tag derived from the checkout path and holds a lock from build through contract execution and cleanup. Contract commands inspect, create and run that tag. The ownership suite checks the selected image identity, cleanup failures and lock contention; the E2E stack uses its own private images.
+- `a_failed_build_that_created_the_tag_removes_it` and `a_failed_lookup_before_the_build_builds_nothing` check registration of the attempted tag before the build. `a_tag_that_existed_before_with_the_same_id_stays` and `a_tag_that_the_build_changed_is_removed` distinguish an unchanged pre-existing image from a tag changed by the build.
+- `every_transient_container_carries_the_owner_the_machine_and_the_run_label` checks container commands in the image contract and E2E health run. `a_signal_during_the_contract_removes_the_containers_of_the_run_by_label_and_id_and_the_image` checks that cleanup selects the invocation's containers by their unique run label and removes them by full container ID, then removes the private image.
+- `a_failed_lookup_at_the_cleanup_fails_a_green_script_and_removes_nothing` and `a_failed_lookup_at_the_cleanup_keeps_the_status_of_a_red_script` check lookup failures and result preservation. `a_sweep_that_cannot_list_the_containers_fails_a_green_script` and `a_sweep_whose_removal_fails_fails_a_green_script` cover failed container listing and removal.
+- `a_signal_during_the_build_removes_the_private_image_and_keeps_the_status` checks TERM during a running build. `a_second_signal_during_the_cleanup_does_not_end_it_and_keeps_the_lock_and_the_status` uses nested timeouts to send TERM during a contract and another TERM during removal. It requires completed removal, the image lock held before and after the second signal, the lock free afterwards and exit `143`.
+
+The private-image and stack handlers exit `130` for INT and `143` for TERM after the running foreground command returns. Cleanup ignores both signals until it finishes. The signal cases above exercise TERM; they do not exercise INT.
+
+### Helper users
+
+- `tests/helper-user-contract.sh`, run by `npm run test:helpers`, checks the final Dockerfile user and configured Compose user values of helper services. Fixtures prove that a missing user or an explicit root override fails and an explicit unprivileged user passes; the product images remain outside the helper-only rule.
+
+### Configuration and image probes
+
+- The ownership contract checks configuration acceptance through the real validation script: the probe must exit `1`, contain `health check: nothing listens on port 2222` and contain no `invalid ` diagnostic. Statuses `0`, `124`, `125`, `126`, `127`, `137` and `139`, and exit `1` without the diagnostic, fail. Container creation, copying and cleanup use successful container IDs; a failed create or name conflict removes no pre-existing container.
+- `config_validation_removes_a_private_tag_that_a_failed_build_created`, `config_validation_removes_the_private_image_after_a_signal_during_its_build` and `config_validation_removes_its_container_and_the_private_image_after_a_normal_run` check that the real validation script registers cleanup before building. The last case checks cleanup after the script ends; its synthetic Docker results do not establish a successful product validation.
+- **F9** `probe_with_status_127_shows_absence` and `probe_with_status_126_shows_no_absence`, `probe_with_status_125_shows_no_absence` and `probe_with_status_0_shows_no_absence` exercise interpreter probes through the real image contract. Only `127` proves absence in these probes; the image-file checks above remain required.
+
+Run the full regression with `npm test`; individual groups have their own package.json scripts.

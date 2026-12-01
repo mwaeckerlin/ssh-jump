@@ -1,10 +1,14 @@
-# SSH Jump Host
+# SSH jump host
 
-Headless, shell-free SSH jump host built on `mwaeckerlin/scratch`. sshd forwards a client's connection to a destination behind it and runs nothing else: **no shell, no ssh client, no `scp`, no sftp server, no busybox, no package manager.** A client that logs in can open a connection to an allowed destination and nothing more: no command, no terminal, no remote forwarding, no agent forwarding, no X11, no tunnel.
+**Reach private SSH services through a host that only forwards connections.**
+
+`mwaeckerlin/ssh-jump` gives SSH clients access to permitted destinations on the container's networks. It runs sshd on `mwaeckerlin/scratch` and accepts public-key authentication as `somebody`. The runtime contains no shell, SSH client, `scp`, SFTP server, BusyBox or package manager.
+
+Clients can forward connections to allowed destinations. The jump host refuses commands, terminals, remote forwarding, agent forwarding, X11 and tunnels.
 
 The destination checks the client's own credentials. For git over SSH to Gitea behind the jump host, Gitea checks the user's key; the jump host holds no key at Gitea.
 
-## Usage
+## Client configuration
 
 The client reaches the destination with `ProxyJump`, here for a Gitea whose SSH server listens on `gitea:2222` behind the jump host `jump.example.com`, in `~/.ssh/config`:
 
@@ -24,7 +28,9 @@ git clone gitea:owner/repository.git
 
 Without a configuration file, `ssh -J somebody@jump.example.com:2222 -p 2222 git@gitea` does the same.
 
-## Configuration
+## Administration
+
+### Configuration
 
 | Path or variable | Default | Description |
 |---|---|---|
@@ -48,19 +54,19 @@ Match all
 
 The snippets are read by the user `somebody`, so a file `0644` owned by root is enough.
 
-## Ports
+### Published ports
 
 sshd listens on port `2222` inside the container. The compose file of this repository publishes it on every address of the host, IPv4 and IPv6, as long as `BIND_ADDRESS` is unset or empty. `BIND_ADDRESS` limits it to one address of the host: `127.0.0.1` serves the local machine alone, an IPv6 address stands in brackets, such as `[::1]`. `0.0.0.0` publishes on every IPv4 address and on no IPv6 address. A port that Docker Swarm publishes, as in the example below, has no bind address: Swarm publishes it on every address of the node, and the firewall of the node decides who reaches it.
 
-## Volumes to persist
+### Host keys
 
-- `/var/lib/ssh-jump` — the host key the image creates when no secret provides one. **Persist this volume**: without it every new container shows a new host key and every client refuses it as a changed host. Several replicas on several hosts share one key through the secret or through a shared volume.
+The image creates its host key in `/var/lib/ssh-jump` when no secret provides one. Persist this volume so that recreated containers keep their identity. A new key causes clients to report a changed host. Several replicas can share one key through the secret or a shared volume.
 
-## Health check
+### Health check
 
-The image carries a `HEALTHCHECK` (every 60s, timeout 5s, three retries): `/usr/bin/init --healthcheck` connects to `127.0.0.1:2222`, with `SSH_ADDRESS_FAMILY=inet6` to `[::1]:2222`, and reports healthy only when sshd sends its `SSH-2.0` identification. sshd logs every check as a closed connection from `127.0.0.1`.
+The image carries a `HEALTHCHECK` with a 60-second interval, a 5-second timeout and three retries. `/usr/bin/init --healthcheck` connects to `127.0.0.1:2222`, or `[::1]:2222` with `SSH_ADDRESS_FAMILY=inet6`. It reports healthy only when sshd sends its `SSH-2.0` identification. sshd logs the check as a closed connection from the loopback address.
 
-## Docker Swarm
+### Docker Swarm
 
 ```yaml
 services:
@@ -85,15 +91,31 @@ secrets:
 
 volumes:
   hostkeys:
+
+networks:
+  gitea:
+    external: true
 ```
 
-## Testing
+This example joins an existing Swarm overlay network named `gitea`. The Gitea service must join that same network, and its stack/service name must match `tasks.gitea_gitea` in `SSH_PERMIT_OPEN`. Create or select the shared overlay network before deploying the jump-host stack.
+
+### Standalone service
+
+The repository's compose file reads `AUTHORIZED_KEYS` from the host environment and supplies it as the `authorized_keys` secret. Start it with a public key:
+
+```bash
+AUTHORIZED_KEYS="$(cat ~/.ssh/id_ed25519.pub)" npm start
+```
+
+## Development
+
+### Tests
 
 ```bash
 npm test
 ```
 
-runs five suites and fails on any single error:
+`npm test` fails if any of these suites fails:
 
 1. **Docs contract** (`tests/docs-contract.sh`) — every feature of [FEATURES.md](FEATURES.md) has a test in [TESTS.md](TESTS.md), and every variable the start program reads stands in the table under «Configuration» and in the `ENV` of the Dockerfile with the same default.
 2. **Compose contract** (`tests/compose-contract.sh`) — every port published in `docker-compose.yml` lies on every address of the host unless `BIND_ADDRESS` names one.
@@ -101,13 +123,7 @@ runs five suites and fails on any single error:
 4. **Config validation** (`tests/config-validation.sh`) — every malformed `SSH_PERMIT_OPEN`, `SSH_ADDRESS_FAMILY` and `SSH_CLIENT_ALIVE_INTERVAL` is refused, every valid one accepted, the `sshd_config` the container writes carries the default and an override of `SSH_ADDRESS_FAMILY` and `SSH_CLIENT_ALIVE_INTERVAL`, and the start program refuses to run a command.
 5. **Functional e2e** (`tests/run.sh`, via `tests/docker-compose.yml`) — a real Gitea sits on a network the client cannot reach. The suite runs `git ls-remote`, `git clone` and `git push` through the jump host, and checks that the client does not reach Gitea without it. It checks that a command, a terminal, a remote forwarding, a password, an unknown key and other users are refused, that repeated failed logins block the client's address, that `SSH_PERMIT_OPEN` and a snippet limit the destinations, that the host key stays the same across a restart and comes from the secret, the image's health check, the user `somebody` with uid 100, and that no container has a host bind mount. The client is a small Alpine image with git and the ssh client, built from `tests/client/Dockerfile`.
 
-To start the image on its own, with your key:
-
-```bash
-AUTHORIZED_KEYS="$(cat ~/.ssh/id_ed25519.pub)" npm start
-```
-
-## Image layout
+### Image layout
 
 The image is built in the same stages as `mwaeckerlin/redis`:
 
@@ -115,4 +131,4 @@ The image is built in the same stages as `mwaeckerlin/redis`:
 2. **`build`** — installs `openssh-server` and `openssh-keygen` on the Alpine base, sets the shell of `somebody` to the init, then uses `tar cph … + ldd` to collect only sshd, its session programs, `ssh-keygen` and their `.so` dependencies into `/root/`.
 3. **runtime** — `FROM mwaeckerlin/scratch`, `COPY --from=build /root/ /`. `ENTRYPOINT ["/usr/bin/init"]`.
 
-The building blocks, the runs and the deployment are described in [ARCHITECTURE.md](ARCHITECTURE.md).
+[ARCHITECTURE.md](ARCHITECTURE.md) describes the components, connection handling and deployment.

@@ -9,11 +9,11 @@
 
 ## 1. Introduction and Goals
 
-The image is an SSH jump host: a client connects to it and is forwarded to a destination behind it, and nothing else runs on it.
+The image is an SSH jump host. It forwards a client's connection to a destination on its networks and refuses remote commands and terminal sessions.
 
 ### 1.1 Requirements overview
 
-The jump host listens on port 2222 and forwards connections to destinations that authenticate the client themselves (F1). It runs no command, no terminal and no forwarding of its own (F2), accepts only keys of the secret `authorized_keys` for the user `somebody` (F3), limits the destinations (F4), reads configuration snippets (F5), keeps a stable host key (F6), validates its variables (F7) and carries a health check (F8). The image is [headless](#headless) with a fixed user (F9, F10), published for amd64 and arm64 (F11), listens on IPv4, IPv6 or both (F12), checks idle clients (F13), and its compose file publishes the port on every address of the host unless `BIND_ADDRESS` names one (F14).
+The jump host listens on port 2222 and forwards connections to destinations that authenticate the client themselves (F1). It refuses commands, terminals, remote forwarding, agent forwarding, X11 forwarding and tunnels (F2). It accepts only keys from the secret `authorized_keys` for `somebody` (F3), limits destinations (F4), reads configuration snippets (F5), keeps a stable host key (F6), validates variables (F7) and provides a health check (F8). The image is [headless](#headless) with a fixed user (F9, F10), published for amd64 and arm64 (F11), listens on IPv4, IPv6 or both (F12), checks idle clients (F13), and publishes its port on every host address unless `BIND_ADDRESS` selects one (F14).
 
 ### 1.2 Quality goals
 
@@ -162,6 +162,8 @@ The image is built and published by the workflow of the family and runs as one c
 
 A push to `master`, a manual start and the hourly check start `.github/workflows/docker.yml`, which calls the reusable workflow `docker-image.yml` of `mwaeckerlin/scratch`. The workflow builds every image of the compose file on one runner of the [source hosting and CI](#source-hosting) per architecture, amd64 and arm64, runs `npm test` there, pushes the tested image under an architecture tag to the [container registry](#container-registry) and then joins the architectures under the tags `latest`, `YYYYMMDD`, `<version>` and `<version>-YYYYMMDD`, the version read from `package.json`. The hourly check builds only when a parent image or a download changed, or when the published image is a week old.
 
+Architecture tags include the GitHub run ID: `latest-run<run-id>-amd64` and `latest-run<run-id>-arm64`. Other image variants use the same pattern. These staging tags remain in the registry after publication; the published runtime tags keep their existing names.
+
 ![Build and publication](architecture-deployment.svg)
 
 <details>
@@ -183,9 +185,9 @@ package "Container registry" {
 }
 src --> wf : push to master,\nhourly check
 wf --> amd64 : build, npm test
-amd64 --> img : latest-amd64
+amd64 --> img : latest-run<run-id>-amd64
 wf --> arm64 : build, npm test
-arm64 --> img : latest-arm64
+arm64 --> img : latest-run<run-id>-arm64
 @enduml
 ```
 
