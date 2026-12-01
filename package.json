@@ -1,6 +1,6 @@
 {
   "name": "@mwaeckerlin/ssh-jump",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "scripts": {
     "build": "docker compose build",
     "build:doc": "plantuml -tsvg ARCHITECTURE.md",

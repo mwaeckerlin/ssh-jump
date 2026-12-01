@@ -38,7 +38,8 @@ The stack runs a real Gitea on the network `inner` and the client on the network
 
 ## Image contract
 
-- **F9** `tests/image-contract.sh` › no sh, no bash, no busybox, no perl, no ssh, no scp, no sftp_server — the image is headless.
+- **F9** `tests/image-contract.sh` › no sh, no bash, no busybox, no perl, no ssh, no scp, no sftp_server — the image is headless: each program is missing from the file list that `docker export` reads from outside, and its start fails.
+- **F9** `tests/image-contract.sh` › selftest_presence_distinguishes_absent_from_failed_probe — a file list that holds the program, one that lacks it and one that lacks `/usr/bin/init` are told apart as present, absent and failed probe (regression: any non-zero exit of the attempted program counted as absence).
 
 ## Workflow contract
 

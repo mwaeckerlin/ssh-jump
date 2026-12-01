@@ -1,4 +1,5 @@
-# Changelog
+- 2026-12-01 **1.0.5**
+    - The image contract reads the absence of `sh`, `bash`, `busybox`, `perl`, `ssh`, `scp` and `sftp-server` from the file list of the image and fails on a list it cannot read, where any non-zero exit of the attempted program passed before
 
 - 2026-11-30 **1.0.4**
     - `BIND_ADDRESS` limits the port that the compose file of this repository publishes to one address of the host, `127.0.0.1` for the local machine alone; without it the port stays on every address, IPv4 and IPv6, as before
