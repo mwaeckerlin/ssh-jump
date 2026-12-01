@@ -1,3 +1,6 @@
+- 2026-12-01 **1.0.7**
+    - Runner contracts now cover INT during builds and probes, repeated INT during cleanup and preservation of an unrelated private tag. The signal checks also detect cleanup during their simulated command delay. Configuration-probe cases also require the diagnostic that Docker could not run the image for statuses `126` and `127`.
+
 - 2026-12-01 **1.0.6**
     - Private-image cleanup records attempted tags before building, preserves unchanged pre-existing images and removes containers by run label and full ID. Lookup or removal failures make a successful check fail.
     - Test runners preserve INT status `130` and TERM status `143` through cleanup. Cleanup keeps its lock and finishes despite repeated signals; contract cases exercise TERM during builds, checks and removal, including the E2E health run and stack cleanup.
